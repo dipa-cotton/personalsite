@@ -50,6 +50,73 @@ on every <code>slot_tick</code>, the active pulse bit shifts into a 6-bit regist
 <p><strong>4. sliding-window interval analyzer</strong><br>
 to detect tachycardia (an abnormally fast heart rate) automatically, a combinational adder sums all 6 bits currently sitting inside <code>shift_reg</code>. if 3 or more beats appear inside that 6-slot window (<code>recent_beats &gt;= 3'd3</code>), <code>fast_alert</code> (<code>uo_out[2]</code>) turns on immediately.</p>
 
+<h3>chip pinout</h3>
+
+<table border="1" cellpadding="6" cellspacing="0">
+  <thead>
+    <tr>
+      <th>pin</th>
+      <th>direction</th>
+      <th>function</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>ui_in[1:0]</code></td>
+      <td>input</td>
+      <td>rhythm mode select (<code>00</code>=60 bpm, <code>01</code>=120 bpm, <code>10</code>=arrhythmia, <code>11</code>=external)</td>
+    </tr>
+    <tr>
+      <td><code>ui_in[7:2]</code></td>
+      <td>input</td>
+      <td>6-bit target pulse pattern for the shift-register matcher</td>
+    </tr>
+    <tr>
+      <td><code>uo_out[0]</code></td>
+      <td>output</td>
+      <td><code>active_stream</code> — live heartbeat pulse output (great for an led)</td>
+    </tr>
+    <tr>
+      <td><code>uo_out[1]</code></td>
+      <td>output</td>
+      <td><code>pattern_matched</code> — goes high whenever the last 6 slots match <code>ui_in[7:2]</code></td>
+    </tr>
+    <tr>
+      <td><code>uo_out[2]</code></td>
+      <td>output</td>
+      <td><code>fast_alert</code> — tachycardia warning when &ge; 3 beats occur in 6 slots</td>
+    </tr>
+    <tr>
+      <td><code>uo_out[7:3]</code></td>
+      <td>output</td>
+      <td><code>match_count[4:0]</code> — 5-bit binary counter of total pattern matches</td>
+    </tr>
+    <tr>
+      <td><code>uio[0]</code></td>
+      <td>input</td>
+      <td>external serial bitstream input when <code>mode == 2'b11</code> (<code>uio_oe = 8'b1111_1110</code>)</td>
+    </tr>
+    <tr>
+      <td><code>uio[7:1]</code></td>
+      <td>output</td>
+      <td>exposes the live 6-bit <code>shift_reg</code> history in real time for debugging</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>simulation, verification &amp; gdsii hardening</h3>
+
+<ul>
+  <li><strong>rtl waveform simulation:</strong> i started by testing the design in iverilog and viewing the vcd waveforms in epwave/surfer. watching <code>uo_out[7:0]</code> transition through arrhythmia mode (<code>10110001</code>) confirmed that <code>fast_alert</code> triggered right after three rapid beats and <code>match_count</code> incremented the exact slot <code>101100</code> shifted into place.</li>
+  <li><strong>automated cocotb testbench:</strong> in <code>test/test.py</code>, i wrote a cocotb test driving a 100 &mu;s (10 kHz) clock, verifying that <code>uio_oe</code> sets <code>0xFE</code>, advancing 15,002 clock cycles (6 time slots) in arrhythmia mode with target pattern <code>6'b101100</code>, and asserting that both <code>pattern_matched</code> and <code>match_count</code> equal <code>1</code>.</li>
+  <li><strong>rtl-to-gdsii flow:</strong> finally, i ran the openlane/librelane github actions pipeline to synthesize the verilog into standard cells, place and route the logic, verify drc/lvs checks, and generate the final gf180mcu gdsii layout and 3d viewer preview.</li>
+</ul>
+
+<h3>reflection</h3>
+the biggest mental shift was realizing that verilog describes physical circuits running simultaneously in parallel rather than software executing line-by-line—like understanding why every output bit needs a single clean driver, how non-blocking assignments (<code>&lt;=</code>) infer clocked flip-flops while blocking assignments (<code>=</code>) build combinational logic, and how high-level rtl code actually maps down into physical transistors and metal routing layers on a real silicon wafer.
+
+<h3>picture!</h3>   
+<img src = images/asic.png>
       <script>
   const menuToggle = document.querySelector(".menu-toggle");
   const navLinks = document.querySelector(".nav-links");
