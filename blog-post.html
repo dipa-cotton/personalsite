@@ -24,9 +24,33 @@
     </nav>
 </header>
     <div class="content">
-    <h1>my first blog post!! :D</h1>
-    <p>hiii!! this is my first blog post on my coolio <a href="index.html">website!</a> Stay tuned for more posts!</p>
- <script>
+    <h1>my ASIC writeup</h1>
+    <p>hiii!! this is my writeup for the ASIC ysws. </p>
+    <p> my asic is a pretty simple heartbeat generator with a pulse pattern detector. it generates repeating 8-slot pulse sequences, with 00 being around 60 bpm, 01 being around 120 bpm, etc. the pulse pattern detector shifts the active pulse stream through a 6-bit shift register on every time slot and compares it against the 6-bit target pattern set. there's an interval analyzer as well, and that counts active pulses inside the 6-slot shift window. </p>
+    <p>this was my first time ever working with anything like this, and i've learned so much over the past week.</p>
+    <p>please let me know if you find any errors or have any suggestions! i'd love to hear them :)</p>
+    <p>my idea originally was to just have a heartbeat generator. once i did that, i decided to add a tiny bit more to track the pattern.</p>
+    <p>this can be used with leds to make a flashing sequence, with 1s as lights and 0s as rests.</p>
+
+<p><strong>1. clock division &amp; time slots</strong><br>
+first, i chose a 10 kHz clock (1 second = 10,000 ticks). dividing each second into four 0.25-second time slots gives <code>10,000 / 4 = 2,500</code> clock cycles per slot, which fits cleanly into a 12-bit counter (<code>slot_timer == 12'd2499</code>). every time <code>slot_timer</code> hits 2,499, it pulses <code>slot_tick</code> high for a single cycle and resets back to 0. a separate 3-bit counter (<code>slot_idx</code>) counts from 0 to 7 on every <code>slot_tick</code> to step through an 8-slot repeating cycle.</p>
+
+<p><strong>2. heartbeat &amp; arrhythmia sequence generator</strong><br>
+using a combinational <code>case</code> statement on <code>mode</code> (<code>ui_in[1:0]</code>), the chip decides whether the current time slot should output a pulse (<code>1</code>) or a rest (<code>0</code>):</p>
+<ul>
+  <li><code>2'b00</code> (normal ~60 bpm): pulses on slots 0 and 4 (once every 4 slots, or every 1.0s).</li>
+  <li><code>2'b01</code> (fast ~120 bpm): pulses on every even slot (once every 2 slots, or every 0.5s).</li>
+  <li><code>2'b10</code> (arrhythmia): pulses on slots 0, 2, 3, and 7 (<code>10110001</code>) to mimic irregular skipped and double beats.</li>
+  <li><code>2'b11</code> (external mode): bypasses the internal generator and reads live bits straight from <code>uio_in[0]</code>.</li>
+</ul>
+
+<p><strong>3. 6-bit shift register pattern detector</strong><br>
+on every <code>slot_tick</code>, the active pulse bit shifts into a 6-bit register (<code>shift_reg &lt;= {shift_reg[4:0], active_stream}</code>), keeping a live history of the last 6 time slots. at the exact same time, it compares that incoming 6-bit window against the user's <code>target_pattern</code> set on <code>ui_in[7:2]</code>. whenever they match, <code>pattern_matched</code> (<code>uo_out[1]</code>) goes high and the 5-bit <code>match_count</code> (<code>uo_out[7:3]</code>) increments by 1.</p>
+
+<p><strong>4. sliding-window interval analyzer</strong><br>
+to detect tachycardia (an abnormally fast heart rate) automatically, a combinational adder sums all 6 bits currently sitting inside <code>shift_reg</code>. if 3 or more beats appear inside that 6-slot window (<code>recent_beats &gt;= 3'd3</code>), <code>fast_alert</code> (<code>uo_out[2]</code>) turns on immediately.</p>
+
+      <script>
   const menuToggle = document.querySelector(".menu-toggle");
   const navLinks = document.querySelector(".nav-links");
 
