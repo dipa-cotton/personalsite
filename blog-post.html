@@ -33,24 +33,20 @@
     <p>this can be used with leds to make a flashing sequence, with 1s as lights and 0s as rests.</p>
 
 <p><strong>1. clock division &amp; time slots</strong><br>
-first, i chose a 10 kHz clock (1 second = 10,000 ticks). dividing each second into four 0.25-second time slots gives <code>10,000 / 4 = 2,500</code> clock cycles per slot, which fits cleanly into a 12-bit counter (<code>slot_timer == 12'd2499</code>). every time <code>slot_timer</code> hits 2,499, it pulses <code>slot_tick</code> high for a single cycle and resets back to 0. a separate 3-bit counter (<code>slot_idx</code>) counts from 0 to 7 on every <code>slot_tick</code> to step through an 8-slot repeating cycle.</p>
-
+  for the timing of the heartbeat, i needed to figure out how to split the ticks up into something usable. there are 10,000 clock cycles in one second. since i wanted a clock cycle every 0.25 seconds for an accurate heartbeat, i decided to use a 12 bit counter to keep track of all of those cycles, and it works by reaching 2499, sending out a slot_tick pulse and resetting. the slot_idx keeps track of which slot the chip is on -> repeating sequence of 8 slots
 <p><strong>2. heartbeat &amp; arrhythmia sequence generator</strong><br>
-using a combinational <code>case</code> statement on <code>mode</code> (<code>ui_in[1:0]</code>), the chip decides whether the current time slot should output a pulse (<code>1</code>) or a rest (<code>0</code>):</p>
-<ul>
-  <li><code>2'b00</code> (normal ~60 bpm): pulses on slots 0 and 4 (once every 4 slots, or every 1.0s).</li>
-  <li><code>2'b01</code> (fast ~120 bpm): pulses on every even slot (once every 2 slots, or every 0.5s).</li>
-  <li><code>2'b10</code> (arrhythmia): pulses on slots 0, 2, 3, and 7 (<code>10110001</code>) to mimic irregular skipped and double beats.</li>
-  <li><code>2'b11</code> (external mode): bypasses the internal generator and reads live bits straight from <code>uio_in[0]</code>.</li>
-</ul>
-
+for the actual arrhythmia, when the chip is in arrhythmia mode, a skipped slot happens in the heartbeat, turning it irregular.
+there are 4 modes:
+  2'b00 is 60 beats per minute, on slots 0 and 4.
+  2'b01 are 120 beats per minute, on every even slot.
+  2'b10 is arrhytmia, on slots 0,2,3, and 7.
+  2'b11 bypasses the generator and reads live bits from uio_in[0.
 <p><strong>3. 6-bit shift register pattern detector</strong><br>
-on every <code>slot_tick</code>, the active pulse bit shifts into a 6-bit register (<code>shift_reg &lt;= {shift_reg[4:0], active_stream}</code>), keeping a live history of the last 6 time slots. at the exact same time, it compares that incoming 6-bit window against the user's <code>target_pattern</code> set on <code>ui_in[7:2]</code>. whenever they match, <code>pattern_matched</code> (<code>uo_out[1]</code>) goes high and the 5-bit <code>match_count</code> (<code>uo_out[7:3]</code>) increments by 1.</p>
+I chose a 6-bit window to keep track of a small history, giving me a 1.5 second window. It's a good size to be able to monitor pulses, but keeps it short.
 
 <p><strong>4. sliding-window interval analyzer</strong><br>
-to detect tachycardia (an abnormally fast heart rate) automatically, a combinational adder sums all 6 bits currently sitting inside <code>shift_reg</code>. if 3 or more beats appear inside that 6-slot window (<code>recent_beats &gt;= 3'd3</code>), <code>fast_alert</code> (<code>uo_out[2]</code>) turns on immediately.</p>
-
-<h3>chip pinout</h3>
+i added a small interval analyzer to monitor the AMOUNT of beats happening in a short period of time, kinda like the pattern detector above. there's a combinatorial adder summing the 6 beats above, then gives the number of beats in the current window. it's called a sliding window because it updates automatically, constantly chcking the new pulse activity.
+  <h3>chip pinout</h3>
 
 <table border="1" cellpadding="6" cellspacing="0">
   <thead>
@@ -104,17 +100,12 @@ to detect tachycardia (an abnormally fast heart rate) automatically, a combinati
   </tbody>
 </table>
 
-<h3>simulation, verification &amp; gdsii hardening</h3>
-
-<ul>
-  <li><strong>rtl waveform simulation:</strong> i started by testing the design in iverilog and viewing the vcd waveforms in epwave/surfer. watching <code>uo_out[7:0]</code> transition through arrhythmia mode (<code>10110001</code>) confirmed that <code>fast_alert</code> triggered right after three rapid beats and <code>match_count</code> incremented the exact slot <code>101100</code> shifted into place.</li>
-  <li><strong>automated cocotb testbench:</strong> in <code>test/test.py</code>, i wrote a cocotb test driving a 100 &mu;s (10 kHz) clock, verifying that <code>uio_oe</code> sets <code>0xFE</code>, advancing 15,002 clock cycles (6 time slots) in arrhythmia mode with target pattern <code>6'b101100</code>, and asserting that both <code>pattern_matched</code> and <code>match_count</code> equal <code>1</code>.</li>
-  <li><strong>rtl-to-gdsii flow:</strong> finally, i ran the openlane/librelane github actions pipeline to synthesize the verilog into standard cells, place and route the logic, verify drc/lvs checks, and generate the final gf180mcu gdsii layout and 3d viewer preview.</li>
-</ul>
-
+<h3>verification</h3>
+1. eda playground
+2. github!
+      
 <h3>reflection</h3>
-the biggest mental shift was realizing that verilog describes physical circuits running simultaneously in parallel rather than software executing line-by-line—like understanding why every output bit needs a single clean driver, how non-blocking assignments (<code>&lt;=</code>) infer clocked flip-flops while blocking assignments (<code>=</code>) build combinational logic, and how high-level rtl code actually maps down into physical transistors and metal routing layers on a real silicon wafer.
-
+The biggest thing I learned from this project was how different hardware design is from regular programming, but also how different chip design is from regular hardware as well. it was very very very hard to find the resources to build this project. it's also interesting to see how the github was able to generate a 3d model from my code, i might have to go look back at that later. in the future, i'd definitely like the improve the technical side of this project and make it more complex, but i'm still really happy with what i was able to learn and accomplish :)
 <h3>picture!</h3>   
 <img src = images/asic.png>
       <script>
